@@ -7,7 +7,7 @@ pipeline {
     }
 
     environment {
-        IMAGE_NAME = 'YOUR_DOCKERHUB_USERNAME/spring-01'
+        IMAGE_NAME = 'sumit250/spring-01'
         IMAGE_TAG = "1.0-${BUILD_NUMBER}"
     }
 

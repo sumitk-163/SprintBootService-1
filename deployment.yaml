@@ -1,0 +1,19 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: spring-01
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: spring-01
+  template:
+    metadata:
+      labels:
+        app: spring-01
+    spec:
+      containers:
+        - name: spring-01
+          image: sumit250/spring-01:1.0-5
+          ports:
+            - containerPort: 8080

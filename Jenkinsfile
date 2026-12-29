@@ -1,73 +1,65 @@
-
 pipeline {
     agent any
 
-    tools {
-        maven 'Maven3'
+    parameters {
+        string(
+            name: 'IMAGE_TAG',
+            defaultValue: '1.0-5',
+            description: 'Docker image tag'
+        )
     }
 
     environment {
         IMAGE_NAME = 'sumit250/spring-01'
-        IMAGE_TAG = "1.0-${BUILD_NUMBER}"
     }
 
     stages {
 
-        stage('Git Checkout') {
-            steps {
-                git branch: 'master',
-                    url: 'https://github.com/sumitk-163/SprintBootService-1.git'
-            }
-        }
-
-        stage('Maven Build') {
-            steps {
-                sh 'mvn clean package'
-
-                sh '''
-                    ls -lh target/*.jar
-                    cp target/*.jar target/app.jar
-                '''
-            }
-        }
-
-        stage('Docker Build') {
-            steps {
-                sh '''
-                    docker build -t $IMAGE_NAME:$IMAGE_TAG .
-                '''
-            }
-        }
-
-        stage('Docker Push') {
+        stage('Kubernetes Connection') {
             steps {
                 withCredentials([
-                    usernamePassword(
-                        credentialsId: 'dockerhub-creds',
-                        usernameVariable: 'DOCKER_USER',
-                        passwordVariable: 'DOCKER_PASS'
-                    )
+                    file(credentialsId: 'kubeconfig',
+                         variable: 'KUBECONFIG')
+                ]) {
+                    sh 'kubectl get nodes'
+                }
+            }
+        }
+
+        stage('Deploy Application') {
+            steps {
+                withCredentials([
+                    file(credentialsId: 'kubeconfig',
+                         variable: 'KUBECONFIG')
                 ]) {
                     sh '''
-                        echo "$DOCKER_PASS" | docker login \
-                        -u "$DOCKER_USER" --password-stdin
+                        kubectl apply -f k8s/deployment.yaml
 
-                        docker push $IMAGE_NAME:$IMAGE_TAG
+                        kubectl set image deployment/spring-01 \
+                        spring-01=$IMAGE_NAME:$IMAGE_TAG
 
-                        docker logout
+                        kubectl apply -f k8s/service.yaml
+
+                        kubectl rollout status deployment/spring-01 \
+                        --timeout=180s
                     '''
                 }
             }
         }
-    }
 
-    post {
-        success {
-            build job: 'job2-deployment',
-                parameters: [
-                    string(name: 'IMAGE_TAG', value: IMAGE_TAG)
-                ],
-                wait: false
+        stage('Verify Deployment') {
+            steps {
+                withCredentials([
+                    file(credentialsId: 'kubeconfig',
+                         variable: 'KUBECONFIG')
+                ]) {
+                    sh '''
+                        kubectl get deployments
+                        kubectl get pods -o wide
+                        kubectl get svc
+                    '''
+                }
+            }
         }
     }
 }

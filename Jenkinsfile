@@ -5,7 +5,7 @@ pipeline {
         string(
             name: 'IMAGE_TAG',
             defaultValue: '1.0-5',
-            description: 'Docker image tag'
+            description: 'Docker image tag from Job 1'
         )
     }
 
@@ -18,10 +18,15 @@ pipeline {
         stage('Kubernetes Connection') {
             steps {
                 withCredentials([
-                    file(credentialsId: 'kubeconfig',
-                         variable: 'KUBECONFIG')
+                    file(
+                        credentialsId: 'kubeconfig',
+                        variable: 'KUBECONFIG'
+                    )
                 ]) {
-                    sh 'kubectl get nodes'
+                    sh '''
+                        echo "Checking Kubernetes Connection"
+                        kubectl get nodes -o wide
+                    '''
                 }
             }
         }
@@ -29,19 +34,30 @@ pipeline {
         stage('Deploy Application') {
             steps {
                 withCredentials([
-                    file(credentialsId: 'kubeconfig',
-                         variable: 'KUBECONFIG')
+                    file(
+                        credentialsId: 'kubeconfig',
+                        variable: 'KUBECONFIG'
+                    )
                 ]) {
                     sh '''
-                        kubectl apply -f k8s/deployment.yaml
+                        echo "Creating Kubernetes Deployment"
 
-                        kubectl set image deployment/spring-01 \
-                        spring-01=$IMAGE_NAME:$IMAGE_TAG
+                        kubectl create deployment spring-01 \
+                          --image=$IMAGE_NAME:$IMAGE_TAG \
+                          --dry-run=client -o yaml | kubectl apply -f -
 
-                        kubectl apply -f k8s/service.yaml
+                        echo "Scaling Application"
 
-                        kubectl rollout status deployment/spring-01 \
-                        --timeout=180s
+                        kubectl scale deployment spring-01 --replicas=2
+
+                        echo "Creating Kubernetes Service"
+
+                        kubectl expose deployment spring-01 \
+                          --name=spring-01-service \
+                          --type=NodePort \
+                          --port=8080 \
+                          --target-port=8080 \
+                          --dry-run=client -o yaml | kubectl apply -f -
                     '''
                 }
             }
@@ -50,16 +66,41 @@ pipeline {
         stage('Verify Deployment') {
             steps {
                 withCredentials([
-                    file(credentialsId: 'kubeconfig',
-                         variable: 'KUBECONFIG')
+                    file(
+                        credentialsId: 'kubeconfig',
+                        variable: 'KUBECONFIG'
+                    )
                 ]) {
                     sh '''
-                        kubectl get deployments
+                        echo "Checking Deployment"
+
+                        kubectl rollout status deployment/spring-01 \
+                          --timeout=180s
+
+                        echo "Checking Pods"
+
                         kubectl get pods -o wide
+
+                        echo "Checking Services"
+
                         kubectl get svc
+
+                        echo "Checking Deployment Status"
+
+                        kubectl get deployments
                     '''
                 }
             }
+        }
+    }
+
+    post {
+        success {
+            echo 'Kubernetes Deployment Successful!'
+        }
+
+        failure {
+            echo 'Kubernetes Deployment Failed!'
         }
     }
 }

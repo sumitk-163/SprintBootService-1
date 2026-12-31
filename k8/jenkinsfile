@@ -1,59 +1,26 @@
 pipeline {
     agent any
 
-    tools {
-        maven 'Maven3'
-    }
-
-    environment {
-        IMAGE_NAME = 'sumit250/spring-01'
-        IMAGE_TAG = "1.0-${BUILD_NUMBER}"
-    }
-
     stages {
-
-        stage('Git Checkout') {
-            steps {
-                git branch: 'master',
-                    url: 'https://github.com/sumitk-163/SprintBootService-1.git'
-            }
-        }
-
-        stage('Maven Build') {
-            steps {
-                sh 'mvn clean package'
-
-                sh '''
-                    ls -lh target/*.jar
-                    cp target/*.jar target/app.jar
-                '''
-            }
-        }
-
-        stage('Docker Build') {
-            steps {
-                sh '''
-                    docker build -t $IMAGE_NAME:$IMAGE_TAG .
-                '''
-            }
-        }
-
-        stage('Docker Push') {
+        stage('Deploy to Kubernetes') {
             steps {
                 withCredentials([
-                    usernamePassword(
-                        credentialsId: 'dockerhub-creds',
-                        usernameVariable: 'DOCKER_USER',
-                        passwordVariable: 'DOCKER_PASS'
+                    file(
+                        credentialsId: 'kubeconfig',
+                        variable: 'KUBECONFIG'
                     )
                 ]) {
                     sh '''
-                        echo "$DOCKER_PASS" | docker login \
-                        -u "$DOCKER_USER" --password-stdin
+                        sed "s|YOUR_DOCKERHUB_IMAGE|${DOCKERHUB_REPO}:${IMAGE_TAG}|g" \
+                            k8s/deployment.yaml | kubectl apply -f -
 
-                        docker push $IMAGE_NAME:$IMAGE_TAG
+                        kubectl apply -f k8s/service.yaml
 
-                        docker logout
+                        kubectl rollout status deployment/java-app \
+                            --timeout=180s
+
+                        kubectl get pods -o wide
+                        kubectl get svc
                     '''
                 }
             }
@@ -62,10 +29,10 @@ pipeline {
 
     post {
         success {
-            build job: 'job2-deployment',
-                parameters: [
-                    string(name: 'IMAGE_TAG', value: IMAGE_TAG)
-                ],
-                wait: false
+            echo 'SUCCESS: Docker image deployed to Kubernetes!'
+        }
+
+        failure {
+            echo 'FAILED: Please check Jenkins Console Output.'
         }
     }
